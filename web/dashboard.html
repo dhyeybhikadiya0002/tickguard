@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tickguard</title>
+<style>
+:root {
+  --bg: #0b0f14; --panel: #121821; --panel2: #18202b; --line: #243040;
+  --text: #e6edf3; --dim: #8b98a8; --faint: #5b6878;
+  --sensor: #3cc8e0; --monitor: #f0a23b; --ok: #3fb950; --warn: #e3b341; --bad: #ff5a5f;
+  --mono: ui-monospace, "SF Mono", "Cascadia Mono", "DejaVu Sans Mono", Menlo, monospace;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+header { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; padding: 14px 20px; border-bottom: 1px solid var(--line); background: #0e141b; }
+.brand { display: flex; align-items: center; gap: 10px; }
+.brand svg { display: block; }
+.brand b { font-size: 18px; letter-spacing: .3px; }
+.brand span { color: var(--dim); font-size: 13px; }
+.chips { display: flex; gap: 8px; flex-wrap: wrap; margin-left: auto; }
+.chip { font: 12px var(--mono); color: var(--dim); border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; white-space: nowrap; }
+.chip.on { color: var(--ok); border-color: #2a5a35; }
+.chip.off { color: var(--warn); border-color: #5a4a20; }
+.chip.conn-bad { color: var(--bad); border-color: #6a2a2d; }
+main { display: grid; gap: 14px; padding: 16px 20px 28px; grid-template-columns: repeat(12, 1fr); max-width: 1500px; margin: 0 auto; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; min-width: 0; }
+.panel h2 { margin: 0 0 10px; font-size: 12px; font-weight: 600; letter-spacing: .8px; text-transform: uppercase; color: var(--dim); display: flex; align-items: center; gap: 8px; }
+.panel h2 .hint { text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--faint); margin-left: auto; }
+.s3 { grid-column: span 3; } .s4 { grid-column: span 4; } .s5 { grid-column: span 5; } .s6 { grid-column: span 6; } .s7 { grid-column: span 7; } .s8 { grid-column: span 8; } .s12 { grid-column: span 12; }
+@media (max-width: 1100px) { .s3, .s4, .s5, .s6, .s7, .s8 { grid-column: span 12; } }
+
+.proc .top { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.dot { width: 10px; height: 10px; border-radius: 50%; background: var(--faint); box-shadow: 0 0 0 3px #ffffff08; }
+.dot.running { background: var(--ok); } .dot.starting, .dot.held { background: var(--warn); } .dot.down { background: var(--bad); }
+.proc .name { font-weight: 600; font-size: 16px; }
+.proc .state { font: 12px var(--mono); color: var(--dim); margin-left: auto; }
+.kv { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; font-size: 13px; }
+.kv dt { color: var(--dim); }
+.kv dd { margin: 0; font: 13px var(--mono); text-align: right; }
+.flash { animation: flash .9s ease-out; }
+@keyframes flash { from { background: #ff5a5f33; } to { background: transparent; } }
+
+.alarm { display: flex; flex-direction: column; justify-content: space-between; }
+.alarm .big { font-size: 26px; font-weight: 700; letter-spacing: .5px; padding: 14px 12px; border-radius: 8px; text-align: center; border: 1px solid #2a5a35; color: var(--ok); background: #3fb95012; }
+.alarm.active .big { color: #fff; background: var(--bad); border-color: var(--bad); animation: pulse 1s infinite; }
+@keyframes pulse { 50% { box-shadow: 0 0 0 6px #ff5a5f33; } }
+.alarm .sub { margin-top: 10px; font-size: 13px; color: var(--dim); }
+.alarm .sub b { font-family: var(--mono); color: var(--text); font-weight: 500; }
+
+canvas { display: block; width: 100%; }
+.legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--dim); margin-top: 6px; }
+.legend i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 6px; }
+
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th { text-align: right; color: var(--dim); font-weight: 500; padding: 4px 6px; border-bottom: 1px solid var(--line); }
+td { text-align: right; font-family: var(--mono); padding: 5px 6px; border-bottom: 1px solid #1b2430; }
+th:first-child, td:first-child { text-align: left; font-family: inherit; }
+td.bad { color: var(--bad); } td.good { color: var(--ok); }
+
+.faults { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+.group { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
+.group h3 { margin: 0 0 8px; font-size: 12px; color: var(--dim); font-weight: 600; }
+.group .btns { display: flex; gap: 6px; flex-wrap: wrap; }
+button { font: 600 13px system-ui, sans-serif; color: var(--text); background: #223042; border: 1px solid #2f4258; border-radius: 6px; padding: 7px 11px; cursor: pointer; }
+button:hover { background: #2a3b51; }
+button:active { transform: translateY(1px); }
+button.danger { border-color: #6a2a2d; background: #3a1d20; }
+button.danger:hover { background: #4a2428; }
+button.toggle.on { background: #1f4a2b; border-color: #2f7a43; }
+button:focus-visible { outline: 2px solid var(--sensor); outline-offset: 2px; }
+
+.log { font: 12px/1.6 var(--mono); max-height: 270px; overflow: auto; }
+.log div { display: grid; grid-template-columns: 64px 70px 1fr; gap: 8px; border-bottom: 1px solid #18212c; padding: 2px 0; }
+.log .t { color: var(--faint); text-align: right; }
+.log .k { color: var(--dim); }
+.log .k.fault { color: var(--bad); } .log .k.recover { color: var(--ok); } .log .k.alarm { color: var(--bad); font-weight: 700; } .log .k.inject { color: var(--warn); } .log .k.warn { color: var(--warn); }
+.empty { color: var(--faint); font-size: 13px; padding: 8px 0; }
+footer { color: var(--faint); font-size: 12px; text-align: center; padding: 0 20px 24px; }
+.note { font-size: 12px; color: var(--faint); margin-top: 8px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true">
+      <rect x="1" y="1" width="26" height="26" rx="7" fill="#132230" stroke="#2b4a60"/>
+      <path d="M4 15h5l2-6 3 12 3-9 2 3h5" fill="none" stroke="#3cc8e0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    <div><b>Tickguard</b><br><span>Real-time sensor pipeline with a self-healing supervisor</span></div>
+  </div>
+  <div class="chips" id="chips"></div>
+</header>
+
+<main>
+  <section class="panel proc s3" id="p-sensor" aria-label="Sensor process"></section>
+  <section class="panel proc s3" id="p-monitor" aria-label="Monitor process"></section>
+  <section class="panel s3 alarm" id="alarm" aria-live="polite">
+    <h2>Occlusion alarm</h2>
+    <div class="big" id="alarm-big">NORMAL</div>
+    <div class="sub" id="alarm-sub">Alarm at 300 mmHg. Clears after acknowledgement and below 250 mmHg.</div>
+  </section>
+  <section class="panel s3">
+    <h2>Deadlines</h2>
+    <dl class="kv" id="deadlines"></dl>
+  </section>
+
+  <section class="panel s7">
+    <h2>Line pressure <span class="hint">filtered, last 8 s, mmHg</span></h2>
+    <canvas id="c-pressure" height="190" role="img" aria-label="Line pressure chart"></canvas>
+    <div class="legend"><span><i style="background:var(--sensor)"></i>pressure</span><span><i style="background:var(--bad)"></i>alarm 300</span><span><i style="background:var(--warn)"></i>clear 250</span></div>
+  </section>
+  <section class="panel s5">
+    <h2>Latency histogram <span class="hint">current processes</span></h2>
+    <canvas id="c-hist" height="150" role="img" aria-label="Latency histogram"></canvas>
+    <table id="pct" style="margin-top:8px"></table>
+  </section>
+
+  <section class="panel s12">
+    <h2>Worst latency per 100 ms <span class="hint">last 60 s, log scale</span></h2>
+    <canvas id="c-trace" height="190" role="img" aria-label="Latency over time"></canvas>
+    <div class="legend"><span><i style="background:var(--sensor)"></i>sensor wake-up (scheduled → awake)</span><span><i style="background:var(--monitor)"></i>end to end (scheduled → processed)</span><span><i style="background:var(--bad)"></i>deadline</span></div>
+  </section>
+
+  <section class="panel s7">
+    <h2>Fault injection</h2>
+    <div class="faults">
+      <div class="group"><h3>Sensor process</h3><div class="btns">
+        <button class="danger" data-f="sensor-crash">Crash</button>
+        <button class="danger" data-f="sensor-hang">Hang</button></div></div>
+      <div class="group"><h3>Monitor process</h3><div class="btns">
+        <button class="danger" data-f="monitor-crash">Crash</button>
+        <button class="danger" data-f="monitor-hang">Hang</button></div></div>
+      <div class="group"><h3>Infusion line</h3><div class="btns">
+        <button class="toggle" id="b-occl">Block line</button>
+        <button data-f="ack">Acknowledge</button></div></div>
+      <div class="group"><h3>System</h3><div class="btns">
+        <button class="toggle" id="b-load">CPU load</button>
+        <button class="toggle" id="b-rt">Real-time priority</button>
+        <button data-f="reset">Reset stats</button></div></div>
+    </div>
+    <p class="note">Crash: the process aborts. Hang: the sampling thread deadlocks, so its heartbeat stops. CPU load: busy threads on every core at normal priority.</p>
+    <h2 style="margin-top:14px">Recoveries</h2>
+    <table id="rec"></table>
+  </section>
+  <section class="panel s5">
+    <h2>Event log</h2>
+    <div class="log" id="log"></div>
+  </section>
+</main>
+<footer>Tickguard is a portfolio project. The sensor is simulated. Not a medical device.</footer>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const C = { sensor: css("--sensor"), monitor: css("--monitor"), bad: css("--bad"), warn: css("--warn"), ok: css("--ok"), line: css("--line"), dim: css("--dim"), faint: css("--faint") };
+const fmt = (n) => n == null ? "—" : Number(n).toLocaleString("en-US");
+const OVER = 5001; /* the supervisor's "above 5 ms" marker for percentiles */
+const us = (n) => n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1) + " ms" : n + " µs";
+const pct = (n) => n === OVER ? "> 5 ms" : us(n);
+let state = null, lastRestarts = {}, connected = true;
+
+function post(f) { fetch("/api/fault/" + f, { method: "POST" }).then(poll); }
+document.querySelectorAll("button[data-f]").forEach((b) => b.addEventListener("click", () => post(b.dataset.f)));
+$("b-occl").addEventListener("click", () => post(state && state.occlusion ? "occlusion-off" : "occlusion-on"));
+$("b-load").addEventListener("click", () => post(state && state.load ? "load-off" : "load-on"));
+$("b-rt").addEventListener("click", () => post(state && state.rt_wanted ? "rt-off" : "rt-on"));
+
+/* Sharp canvases on high-DPI screens. The height attribute in the HTML is the CSS height. */
+function setup(canvas) {
+  if (!canvas._h) canvas._h = canvas.height;
+  const dpr = window.devicePixelRatio || 1, w = canvas.clientWidth, h = canvas._h;
+  if (canvas._w !== w || canvas._dpr !== dpr) {
+    canvas.width = w * dpr; canvas.height = h * dpr; canvas.style.height = h + "px";
+    canvas._w = w; canvas._dpr = dpr;
+  }
+  const g = canvas.getContext("2d");
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, w, h);
+  return { g, w, h };
+}
+
+function axisText(g, txt, x, y, align) { g.fillStyle = C.faint; g.font = "11px " + css("--mono"); g.textAlign = align || "right"; g.fillText(txt, x, y); }
+
+function drawPressure(p) {
+  const { g, w, h } = setup($("c-pressure"));
+  const L = 40, R = 8, T = 8, B = 20, pw = w - L - R, ph = h - T - B, max = 500;
+  const y = (v) => T + ph - Math.max(0, Math.min(v, max)) / max * ph;
+  g.strokeStyle = C.line; g.lineWidth = 1;
+  for (const v of [0, 100, 200, 300, 400, 500]) { g.beginPath(); g.moveTo(L, y(v)); g.lineTo(w - R, y(v)); g.stroke(); axisText(g, v, L - 6, y(v) + 4); }
+  for (let s = 0; s <= 8; s += 2) axisText(g, s === 8 ? "now" : "-" + (8 - s) + "s", L + pw * s / 8, h - 4, "center");
+  g.setLineDash([5, 4]);
+  g.strokeStyle = C.bad; g.beginPath(); g.moveTo(L, y(300)); g.lineTo(w - R, y(300)); g.stroke();
+  g.strokeStyle = C.warn; g.beginPath(); g.moveTo(L, y(250)); g.lineTo(w - R, y(250)); g.stroke();
+  g.setLineDash([]);
+  if (!p.length) return;
+  const n = 800, x0 = L + pw * (n - p.length) / n;
+  g.strokeStyle = C.sensor; g.lineWidth = 1.6; g.beginPath();
+  p.forEach((v, i) => { const x = x0 + i * pw / n; i ? g.lineTo(x, y(v)) : g.moveTo(x, y(v)); });
+  g.stroke();
+}
+
+function drawTrace(a, b, deadline) {
+  const { g, w, h } = setup($("c-trace"));
+  const L = 52, R = 8, T = 8, B = 20, pw = w - L - R, ph = h - T - B;
+  const lo = Math.log10(5), hi = Math.log10(20000);
+  const y = (v) => T + ph - (Math.log10(Math.max(5, Math.min(v, 20000))) - lo) / (hi - lo) * ph;
+  g.strokeStyle = C.line; g.lineWidth = 1;
+  for (const v of [10, 100, 1000, 10000]) { g.beginPath(); g.moveTo(L, y(v)); g.lineTo(w - R, y(v)); g.stroke(); axisText(g, us(v), L - 6, y(v) + 4); }
+  for (let s = 0; s <= 60; s += 10) axisText(g, s === 60 ? "now" : "-" + (60 - s) + "s", L + pw * s / 60, h - 4, "center");
+  g.setLineDash([5, 4]); g.strokeStyle = C.bad; g.beginPath(); g.moveTo(L, y(deadline)); g.lineTo(w - R, y(deadline)); g.stroke(); g.setLineDash([]);
+  const n = 600;
+  for (const [arr, col] of [[b, C.monitor], [a, C.sensor]]) {
+    if (!arr.length) continue;
+    const x0 = L + pw * (n - arr.length) / n;
+    g.strokeStyle = col; g.lineWidth = 1.4; g.beginPath();
+    arr.forEach((v, i) => { const x = x0 + i * pw / n; i ? g.lineTo(x, y(v)) : g.moveTo(x, y(v)); });
+    g.stroke();
+  }
+}
+
+const BUCKETS = ["<10µs", "<20", "<50", "<100", "<200", "<500", "<1ms", "<2ms", "<5ms", "≥5ms"];
+function drawHist(sc, mc) {
+  const { g, w, h } = setup($("c-hist"));
+  const L = 8, R = 8, T = 6, B = 18, pw = w - L - R, ph = h - T - B, n = BUCKETS.length, bw = pw / n;
+  const max = Math.max(1, ...sc, ...mc), ly = (v) => v <= 0 ? 0 : Math.log10(v + 1) / Math.log10(max + 1) * ph;
+  for (let i = 0; i < n; i++) {
+    const x = L + i * bw;
+    g.fillStyle = C.sensor; const a = ly(sc[i] || 0); g.fillRect(x + 3, T + ph - a, bw / 2 - 4, a);
+    g.fillStyle = C.monitor; const b = ly(mc[i] || 0); g.fillRect(x + bw / 2 + 1, T + ph - b, bw / 2 - 4, b);
+    axisText(g, BUCKETS[i], x + bw / 2, h - 4, "center");
+  }
+}
+
+function procPanel(el, name, c, color, extra) {
+  const flash = lastRestarts[name] !== undefined && c.restarts > lastRestarts[name];
+  lastRestarts[name] = c.restarts;
+  el.innerHTML = `<div class="top"><span class="dot ${c.state}"></span><span class="name" style="color:${color}">${name}</span><span class="state">${c.state} · pid ${c.pid || "—"}</span></div>
+  <dl class="kv">
+    <dt>Real-time priority</dt><dd>${c.rt ? "FIFO" : "normal"}</dd>
+    <dt>Heartbeat age</dt><dd>${c.heartbeat_age_ms < 0 ? "—" : Math.round(c.heartbeat_age_ms) + " ms"}</dd>
+    <dt>Restarts</dt><dd>${c.restarts}</dd>
+    ${extra}
+  </dl>`;
+  if (flash) { el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash"); }
+}
+
+function render(s) {
+  const rtOn = s.sensor.rt && s.monitor.rt;
+  $("chips").innerHTML = [
+    `<span class="chip ${connected ? "" : "conn-bad"}">${connected ? "live" : "no connection"}</span>`,
+    `<span class="chip">${s.ipc.split(" (")[0]}</span>`,
+    `<span class="chip">period ${s.period_us} µs</span>`,
+    `<span class="chip ${rtOn ? "on" : "off"}">RT ${rtOn ? "on" : s.rt_permitted ? "off" : "not permitted"}</span>`,
+    `<span class="chip ${s.load ? "off" : ""}">CPU load ${s.load ? "on" : "off"}</span>`,
+    `<span class="chip">up ${Math.floor(s.uptime_s)} s</span>`].join("");
+
+  procPanel($("p-sensor"), "Sensor", s.sensor, C.sensor,
+    `<dt>Samples</dt><dd>${fmt(s.sensor.progress)}</dd><dt>Overruns</dt><dd>${fmt(s.sensor.overruns)}</dd><dt>Ring full (dropped)</dt><dd>${fmt(s.sensor.dropped)}</dd><dt>Spikes injected</dt><dd>${fmt(s.sensor.artifacts)}</dd>`);
+  procPanel($("p-monitor"), "Monitor", s.monitor, C.monitor,
+    `<dt>Processed</dt><dd>${fmt(s.monitor.progress)}</dd><dt>Stale, skipped at start</dt><dd>${fmt(s.monitor.dropped)}</dd><dt>Sequence gaps</dt><dd>${fmt(s.monitor.gaps)}</dd><dt>Pressure</dt><dd>${s.monitor.pressure_now.toFixed(0)} mmHg</dd>`);
+
+  const a = $("alarm");
+  a.classList.toggle("active", !!s.alarm.active);
+  $("alarm-big").textContent = s.alarm.active ? "OCCLUSION" : "NORMAL";
+  $("alarm-sub").innerHTML = s.alarm.last_latency_ms >= 0
+    ? `Last alarm raised <b>${s.alarm.last_latency_ms.toFixed(1)} ms</b> after the true pressure crossed 300 mmHg. Limit: 100 ms.`
+    : `Alarm at 300 mmHg. Clears after acknowledgement and below 250 mmHg.`;
+
+  const ml = s.monitor.lat, sl = s.sensor.lat;
+  const missPct = ml.count ? ml.over / ml.count * 100 : 0;
+  $("deadlines").innerHTML = `
+    <dt>Deadline</dt><dd>${us(s.deadline_us)}</dd>
+    <dt>Samples processed</dt><dd>${fmt(ml.count)}</dd>
+    <dt>Missed deadline</dt><dd style="color:${ml.over ? C.bad : C.ok}">${fmt(ml.over)} (${missPct.toFixed(3)}%)</dd>
+    <dt>Late wake-ups (&gt; half period)</dt><dd>${fmt(sl.over)}</dd>
+    <dt>Worst end to end</dt><dd>${us(ml.max)}</dd>`;
+
+  $("pct").innerHTML = `<tr><th></th><th>p50</th><th>p99</th><th>p99.9</th><th>max</th></tr>
+    <tr><td style="color:${C.sensor}">Wake-up</td><td>${pct(sl.p50)}</td><td>${pct(sl.p99)}</td><td>${pct(sl.p999)}</td><td>${us(sl.max)}</td></tr>
+    <tr><td style="color:${C.monitor}">End to end</td><td>${pct(ml.p50)}</td><td>${pct(ml.p99)}</td><td>${pct(ml.p999)}</td><td class="${ml.max > s.deadline_us ? "bad" : ""}">${us(ml.max)}</td></tr>`;
+
+  for (const [id, on, label] of [["b-occl", s.occlusion, ["Block line", "Unblock line"]], ["b-load", s.load, ["CPU load", "CPU load: on"]], ["b-rt", s.rt_wanted, ["Real-time: off", "Real-time: on"]]]) {
+    const b = $(id); b.classList.toggle("on", !!on); b.textContent = label[on ? 1 : 0]; b.setAttribute("aria-pressed", on ? "true" : "false");
+  }
+
+  $("rec").innerHTML = s.recoveries.length
+    ? `<tr><th>Process</th><th>Cause</th><th>Detected</th><th>Back</th></tr>` + s.recoveries.slice(-6).reverse().map((r) =>
+      `<tr><td>${r.process}</td><td style="text-align:right;font-family:inherit">${r.cause}</td><td>${r.detect_ms.toFixed(1)} ms</td><td class="good">${r.recover_ms.toFixed(1)} ms</td></tr>`).join("")
+    : `<tr><td class="empty">No failures yet. Try Crash or Hang.</td></tr>`;
+
+  const log = $("log");
+  const stick = log.scrollTop + log.clientHeight >= log.scrollHeight - 4;
+  log.innerHTML = s.events.map((e) => `<div><span class="t">${e.t.toFixed(2)}s</span><span class="k ${e.kind}">${e.kind}</span><span>${e.text.replace(/</g, "&lt;")}</span></div>`).join("");
+  if (stick) log.scrollTop = log.scrollHeight;
+
+  drawPressure(s.pressure);
+  drawTrace(s.wake_trace, s.e2e_trace, s.deadline_us);
+  drawHist(sl.coarse, ml.coarse);
+}
+
+async function poll() {
+  try {
+    const r = await fetch("/api/state", { cache: "no-store" });
+    state = await r.json();
+    connected = true;
+  } catch (e) { connected = false; }
+  if (state) render(state);
+}
+poll();
+setInterval(poll, 250);
+addEventListener("resize", () => state && render(state));
+</script>
+</body>
+</html>
